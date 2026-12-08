@@ -15,10 +15,10 @@ export function releaseMetadata(pkg, support = policy, workspace) {
   if (!match[4]) {
     const version = pkg.devDependencies['@deepseek-ai/dsh']
     const baseline = support.supportedHosts.find(host => host.version === version)
-    if (baseline === undefined || /-(alpha|beta)\./.test(version)
+    if (baseline === undefined
         || baseline.legacyDirectInstallReason !== undefined
         || baseline.platforms?.includes('windows-latest') === false) {
-      throw new Error('latest requires a non-Alpha/Beta development host with full Ubuntu and Windows coverage')
+      throw new Error('latest requires a development host with full Ubuntu and Windows coverage')
     }
   }
   return { value: pkg.version, dist_tag: distTag, prerelease: Boolean(match[4]) }

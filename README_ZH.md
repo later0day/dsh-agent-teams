@@ -36,7 +36,7 @@
 
 ## 版本更新
 
-普通用户的[最新正式版](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest)仍是 Harness `0.2.2-rc.5` 搭配 AgentTeams `0.1.31`。选择性测试的 `0.1.32-alpha.0` 预览版只支持 Harness `0.2.3-alpha.2`，并使用 npm `next` 渠道，不替代稳定推荐组合。详见[测试矩阵](./compatibility.json)和[发布说明](./release-notes/v0.1.31.md)。
+[最新发布](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest) 新增 Harness `0.2.3-alpha.3` 预览支持与 Web 鉴权适配，上线跨工作区全局只读 Team Console，支持任务改派时保留成员交接进度，并加固独立审查门禁与激活 fallback 路由上报。推荐宿主仍为 Harness `0.2.2-rc.5`。详见[测试矩阵](./compatibility.json)和[发布说明](./release-notes/v0.1.32.md)。
 
 ## 为什么需要 AgentTeams？
 
@@ -44,6 +44,7 @@
 | --- | --- |
 | **队长式委派** | 当前会话负责建队、分配角色并汇总最终结果。 |
 | **可续聊成员** | 成员是可持续唤醒的 DSH 子 Agent，可以继续执行聚焦的后续轮次。 |
+| **成员交接** | 队长把进行中的任务转派给另一位成员时，接手成员会收到前任通过 `agent_teams_update_task(status="in_progress", output=...)` 主动记录的进度。 |
 | **带依赖的任务** | 任务有明确状态；依赖未完成时不能领取。 |
 | **自动续领与安全接管** | 成员空闲后自动领取下一项就绪任务；转派会撤销旧 attempt，冷恢复会重试遗留任务，迟到结果无法覆盖。 |
 | **成员直达消息** | 成员通过持久化邮箱直接联系队友或队长，不需要队长中转。 |
@@ -54,14 +55,20 @@
 
 ## 安装与版本选择
 
-**稳定推荐组合为 DeepSeek Harness `0.2.2-rc.5` 和 AgentTeams `0.1.31`。**
+**推荐组合为 DeepSeek Harness `0.2.2-rc.5` 和 AgentTeams `0.1.32`。**
 
 | 使用场景 | DeepSeek Harness | AgentTeams 插件 |
 | --- | --- | --- |
-| **普通稳定版** | **`0.2.2-rc.5`** | **`0.1.31`（`latest`）** |
-| 选择性 Alpha 预览 | `0.2.3-alpha.2` | `0.1.32-alpha.0`（`next`） |
+| **推荐版本** | **`0.2.2-rc.5`** | **`0.1.32`** |
+| 其他已测 RC | `0.2.2-rc.2`、`0.2.2-rc.1`、`0.2.1-rc.3`、`0.2.1-rc.2` | `0.1.32` |
+| 上一推荐 RC | `0.2.1-rc.1`, `0.2.0-rc.2`, `0.1.7-rc.2` | `0.1.32` |
+| 保留旧 RC | `0.1.5-rc.1`, `0.1.5-rc.2`, `0.1.5-rc.3` | `0.1.32` |
+| 保留旧 RC | `0.1.2-rc.1` | `0.1.32` |
+| 开发者测试 Alpha | `0.2.3-alpha.3`、`0.1.2-alpha.5` | `0.1.32` |
+| 保留旧 Alpha | `0.1.2-alpha.2` | `0.1.32` |
+| 其他可安装宿主 | `0.1.2-alpha.2` 及以上 | `0.1.32` |
 
-当前预览版 CI 在 Ubuntu 和 Windows 验证 `0.2.3-alpha.2`。安装范围为 `>=0.2.3-alpha.2 <0.3.0-0`；旧的 0.2.2 宿主继续使用稳定插件。
+CI 验证表中最后一行之前的精确宿主版本。安装器也接受达到最低版本要求的其他宿主。
 
 ### 桌面端
 
@@ -77,13 +84,13 @@ https://github.com/NanmiCoder/dsh-agent-teams
 github:NanmiCoder/dsh-agent-teams
 ```
 
-从 npm 安装时输入带版本号的包名 `@nanmicoder/dsh-agent-teams@0.1.31`。桌面端的 pnpm 11 默认不自动安装发布未满 24 小时的版本：新版发布后的 24 小时内，不带版本号或使用 `@latest` 都会装到上一个版本，即使预览显示的是新版；如果上一个版本与你的宿主不兼容，安装会失败。写明版本号可以立即安装该版本；更换镜像源不会消除这项规则。GitHub 方式需要能够访问 GitHub，默认分支代码可能先于 npm 发布。
+从 npm 安装时输入带版本号的包名 `@nanmicoder/dsh-agent-teams@0.1.32`。桌面端的 pnpm 11 默认不自动安装发布未满 24 小时的版本：新版发布后的 24 小时内，不带版本号或使用 `@latest` 都会装到上一个版本，即使预览显示的是新版；如果上一个版本与你的宿主不兼容，安装会失败。写明版本号可以立即安装该版本；更换镜像源不会消除这项规则。GitHub 方式需要能够访问 GitHub，默认分支代码可能先于 npm 发布。
 
-已通过 npm 安装的用户，在「插件」页检查更新，选择 **0.1.31** 并确认更新即可。桌面端会请求所选的精确插件版本。
+已通过 npm 安装的用户，在「插件」页检查更新，选择 **0.1.32** 并确认更新即可。桌面端会请求所选的精确插件版本。
 
 安装完成后点击「立即启用」；宿主提示需要重启时，重启桌面应用。无需关闭兼容检查或全局发布等待期规则。
 
-桌面端提示可升级到 `0.2.2-rc.5` 时，直接在应用内升级即可。普通渠道的 AgentTeams `0.1.31` 支持该宿主。桌面端自带独立的 Harness 内核，需要从终端管理桌面 profile 时使用桌面端自带的 CLI。
+桌面端提示可升级到 `0.2.2-rc.5` 时，直接在应用内升级即可。普通渠道的 AgentTeams `0.1.32` 支持该宿主。桌面端自带独立的 Harness 内核，需要从终端管理桌面 profile 时使用桌面端自带的 CLI。
 
 ### CLI / Web：1. 安装 DeepSeek Harness
 
@@ -96,16 +103,10 @@ dsh --version
 
 ### CLI / Web：2. 安装 AgentTeams 插件
 
-从 npm 安装或升级插件时写明版本号（当前正式版为 `0.1.31`）：
+从 npm 安装或升级插件时写明版本号（当前正式版为 `0.1.32`）：
 
 ```sh
-dsh plugin --profile web add --save-exact @nanmicoder/dsh-agent-teams@0.1.31
-```
-
-选择 Alpha 组合时，先使用 Harness `0.2.3-alpha.2`，再显式安装插件预览版：
-
-```sh
-dsh plugin --profile web add --save-exact @nanmicoder/dsh-agent-teams@0.1.32-alpha.0
+dsh plugin --profile web add --save-exact @nanmicoder/dsh-agent-teams@0.1.32
 ```
 
 CLI 管理的安装可将 `web` 换成实际使用的 CLI profile。**安装后，停止并重新启动该 profile 的 Harness 进程，再刷新浏览器。** 安装插件不会自动升级宿主；Harness 的 `latest` 与插件的 `latest` 是两个独立渠道。
@@ -180,7 +181,7 @@ dsh plugin --profile web add github:NanmiCoder/dsh-agent-teams
         deny: [web_search]
 ```
 
-`memberMaxDepth` 默认 `0`，团队成员不能再创建子代理；显式设为 `1` 可允许一层后代，运行时和代码工具调用同样受限。默认成员统一通过团队消息汇报，避免再走宿主消息重复通知队长。无任务成员不调用模型；任务分配开启独立轮次，纠正消息进入最近的模型步骤。消息投递与读取分别记录；移除和归档必须等成员分支及待处理输入清理完成后才报告成功。
+`memberMaxDepth` 默认 `0`，团队成员不能再创建子代理。它按**成员相对**计数：`1` 允许成员的直接子代理，运行时和代码工具调用同样受限。它不能超过宿主的绝对委派深度预算：成员本身已占用宿主委派深度 `1`，因此要放行一层后代，还必须把宿主设置 `subagent.maxDepth`（**Plugins → Subagent → Limits → “Maximum recursion depth”**，或 profile Cordis patch 中 `subagent` 条目的 `config.maxDepth`）调到至少 `2`。实际可用后代层数为 `min(memberMaxDepth, max(0, hostMaxDepth − memberDepth))`；委派工具若显式配置了自己的 `maxDepth`，以工具为准；宿主设置改动在下一次委派尝试时生效。宿主因深度拒绝成员委派时，工具结果会给出本次尝试深度、当前上限以及需要调整的设置。默认成员统一通过团队消息汇报，避免再走宿主消息重复通知队长。无任务成员不调用模型；任务分配开启独立轮次，纠正消息进入最近的模型步骤。消息投递与读取分别记录；移除和归档必须等成员分支及待处理输入清理完成后才报告成功。
 
 `toolPolicies` 是部署方配置：按 id 复用的成员工具策略。成员只能“按 id 选择”——`agent_teams_add_member` 的 `tool_policy`、内联 `plan` 的成员行，或 profile 成员行的 `tool_policy`。队长模型只能选择已声明的策略，不能提交原始 allow/deny 列表，也不能在运行时新建策略。
 

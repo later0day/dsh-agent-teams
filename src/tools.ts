@@ -28,6 +28,7 @@ import {
   archiveTeamDir,
   beginTaskAttempt,
   CAPTAIN_KEY,
+  HANDOFF_PROGRESS_LIMIT,
   createMessage,
   createTeamDir,
   findTeamByCaptain,
@@ -48,6 +49,7 @@ import {
   evaluateQualityCompletion,
   planQualityFollowUp,
   resumeTeamState,
+  reviewAssigneeError,
   buildCoverageMatrix,
   canDeclareDelivery,
   describeQualityLoop,
@@ -75,6 +77,7 @@ import type { ContractAmendmentInput } from './state.ts'
 import type { AcceptanceResult, ArtifactDigest, ArtifactSnapshot, CommandResult, ReviewFinding, ReviewVerdict, TaskKind } from './types.ts'
 import {
   deliverToMember,
+  effectiveMemberRoute,
   installRetiredMemberGuard,
   installMemberSelectionRuntime,
   installMemberDelegationGuard,
@@ -311,6 +314,19 @@ function trimmedOptional(value: string | null | undefined): string | undefined {
   return trimmed === undefined || trimmed === '' ? undefined : trimmed
 }
 
+/**
+ * Read the legacy `assignee` argument a gateway or an older caller may still
+ * send after the parameter was removed from the published schema. Blank values
+ * count as omitted, exactly as before, so a materialized empty string stays a
+ * no-op instead of an error.
+ * @param args - raw tool arguments, whose declared type no longer names it.
+ * @returns the trimmed legacy value, or undefined when absent/blank.
+ */
+function legacyClaimAssignee(args: unknown): string | undefined {
+  const raw = (args as { assignee?: unknown } | null | undefined)?.assignee
+  return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined
+}
+
 /** Whether one materialized plan member carries no roster content at all. */
 function isEmptyPlanMember(member: unknown): boolean {
   if (member === undefined || member === null) return true
@@ -394,6 +410,10 @@ function validateStagedGraph(team: TeamState, requireRunnable: boolean): void {
     if (task.subject.trim() === '') throw new Error(`task "${task.id}" must have a subject`)
     if (task.assignee !== undefined && task.assignee !== CAPTAIN_KEY && !memberNames.has(task.assignee)) {
       throw new Error(`task "${task.id}" assignee "${task.assignee}" is not an active member`)
+    }
+    if (task.kind === 'review' && !TERMINAL_TASK_STATUSES.includes(task.status)) {
+      const reviewError = reviewAssigneeError(team.tasks, task.reviewedTaskId, task.assignee)
+      if (reviewError !== undefined) throw new Error(reviewError)
     }
     for (const dependency of task.dependencies) {
       if (dependency === task.id) throw new Error(`task "${task.id}" cannot depend on itself`)
@@ -1133,16 +1153,19 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
         phase: snapshot.phase ?? 'running',
         ...snapshot.profile === undefined ? {} : { profile: snapshot.profile.name },
         task_planning: snapshot.profile?.taskPlanning ?? 'seed',
-        members: snapshot.members.map((member) => ({
-          member_name: member.name,
-          member_id: member.id,
-          ...member.role === undefined ? {} : { member_role: member.role },
-          provider: member.provider ?? '',
-          model: member.model ?? '',
-          ...member.reasoningEffort === undefined ? {} : { reasoning_effort: member.reasoningEffort },
-          ...member.toolPolicy === undefined ? {} : { tool_policy: member.toolPolicy },
-          status: member.status,
-        })),
+        members: snapshot.members.map((member) => {
+          const route = effectiveMemberRoute(member)
+          return {
+            member_name: member.name,
+            member_id: member.id,
+            ...member.role === undefined ? {} : { member_role: member.role },
+            provider: route.provider,
+            model: route.model,
+            ...route.reasoningEffort === undefined ? {} : { reasoning_effort: route.reasoningEffort },
+            ...member.toolPolicy === undefined ? {} : { tool_policy: member.toolPolicy },
+            status: member.status,
+          }
+        }),
         tasks: snapshot.tasks.map((task) => ({
           task_id: task.id,
           seed_id: task.profileSeedId ?? '',
@@ -1274,7 +1297,10 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
         members: updated.members.length,
         tasks: updated.tasks.length,
         dependencies: updated.tasks.reduce((sum, task) => sum + task.dependencies.length, 0),
-        roster: updated.members.map((member) => `${member.name} (${member.role || 'member'}; ${member.provider ?? ''}/${member.model ?? ''})`),
+        roster: updated.members.map((member) => {
+          const route = effectiveMemberRoute(member)
+          return `${member.name} (${member.role || 'member'}; ${route.provider ?? ''}/${route.model ?? ''})`
+        }),
         graph: updated.tasks.map((task) => `${task.id}: ${task.subject} -> ${task.assignee || 'shared'}${task.dependencies.length === 0 ? '' : `; depends on ${task.dependencies.join(', ')}`}`),
       }
     },
@@ -1448,7 +1474,7 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
         if (member === undefined) throw new Error(`no member \"${args.name}\" in team \"${fresh.name}\"`)
         const requeued: string[] = []
         for (const task of fresh.tasks) {
-          if (task.assignee !== member.name || task.status === 'completed') continue
+          if (task.assignee !== member.name || TERMINAL_TASK_STATUSES.includes(task.status)) continue
           invalidateTaskAttempt(task)
           task.reassigning = false
           requeued.push(task.id)
@@ -1595,7 +1621,7 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
           createdAt: Date.now(),
           updatedAt: Date.now(),
           kind,
-          ...args.round === undefined ? {} : { round: args.round },
+          ...input.round === undefined ? {} : { round: input.round },
           ...objective === undefined ? {} : { objective },
           ...input.inScope === undefined ? {} : { inScope: input.inScope },
           ...input.outOfScope === undefined ? {} : { outOfScope: input.outOfScope },
@@ -1671,6 +1697,10 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
         const fresh = await requireFreshCaptainTeam(ctx, stateRoot, team.id, captain.id)
         const task = requireTask(fresh, args.task_id)
         if (task.status === 'completed') throw new Error(`completed task ${task.id} is immutable and cannot be reassigned`)
+        if (task.kind === 'review') {
+          const independenceError = reviewAssigneeError(fresh.tasks, task.reviewedTaskId, target)
+          if (independenceError !== undefined) throw new Error(independenceError)
+        }
         if (task.reassigning === true) {
           const previousMember = fresh.members.find(member => member.id === task.handoffFromMemberId && member.stopping === true)
           if (task.assignee !== target || previousMember === undefined) throw new Error(`task ${task.id} is already being reassigned`)
@@ -1697,7 +1727,14 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
           || task.assignee === undefined || task.assignee === CAPTAIN_KEY
           ? undefined
           : fresh.members.find(member => member.name === task.assignee && member.status !== 'removed')
+        const progress = previousMember !== undefined && previousMember.name !== target && target !== CAPTAIN_KEY
+          ? task.output?.trim() : undefined
         invalidateTaskAttempt(task, target, true)
+        if (progress && previousMember !== undefined) {
+          const text = progress.length <= HANDOFF_PROGRESS_LIMIT ? progress
+            : progress.slice(0, HANDOFF_PROGRESS_LIMIT - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…'
+          task.handoffProgress = { from: previousMember.name, attempt: task.attempt ?? 0, to: target, text }
+        }
         if (previousMember !== undefined) {
           previousMember.stopping = true
           task.handoffFromMemberId = previousMember.id
@@ -1769,7 +1806,6 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
     description: 'Members claim their own ready task or read their existing attempt_id. Captains must use reassign_task to assign and wake a member; claim_task does not dispatch work. A member cannot own a second unfinished task. The returned attempt_id is required for updates and becomes stale after retry/reassignment.',
     parameters: {
       task_id: { type: 'string', required: true, description: 'The task id to claim.' },
-      assignee: { type: 'string', description: 'Deprecated: claim_task only supports a member claiming its own task. Captains must use reassign_task.' },
     },
     output: {
       schema: {
@@ -1800,12 +1836,11 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
         if (task.reassigning === true) {
           throw new Error(`task ${task.id} is being reassigned; wait for the handoff to finish`)
         }
-        // Gateways materialize this deprecated optional argument, and a model may
-        // also restate its own member name. A blank or self-valued assignee is
-        // harmless: it asks for exactly what a claim does anyway.
-        const requestedAssignee = typeof args.assignee === 'string' && args.assignee.trim() !== ''
-          ? args.assignee.trim()
-          : undefined
+        // The parameter is no longer published, but a gateway may still
+        // materialize it and a model may restate its own member name. A blank
+        // or self-valued assignee is harmless: it asks for exactly what a
+        // claim does anyway.
+        const requestedAssignee = legacyClaimAssignee(args)
         let assignee = task.assignee
         if (identity.kind === 'captain') {
           // A captain may read the capability of its already-started takeover,
@@ -1822,6 +1857,10 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
             throw new Error(`task ${task.id} is assigned to "${assignee}", not you`)
           }
           assignee = identity.name
+        }
+        if (task.kind === 'review') {
+          const independenceError = reviewAssigneeError(fresh.tasks, task.reviewedTaskId, assignee)
+          if (independenceError !== undefined) throw new Error(independenceError)
         }
         // Authorization must happen before the idempotent return: another
         // member must not receive a false success for somebody else's task.
@@ -1882,7 +1921,7 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
         enum: ['in_progress', 'completed', 'failed', 'cancelled'],
         description: 'New status (in_progress, completed, failed, cancelled).',
       },
-      output: { type: 'string', description: 'Original result summary; immutable after completion/failure.' },
+      output: { type: 'string', description: 'For in_progress, record a short progress note for a replacement worker. The final result is immutable after completion/failure.' },
       evidence_note: { type: 'string', description: 'Append-only supplementary observation on a terminal task. Does not reopen work or change the original result.' },
       verdict: {
         type: 'string',
@@ -2000,6 +2039,10 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
             ...task.output !== undefined ? { output: task.output } : {},
           }
         }
+        if (task.kind === 'review' && (args.status === 'completed' || args.verdict === 'pass')) {
+          const independenceError = reviewAssigneeError(fresh.tasks, task.reviewedTaskId, task.assignee)
+          if (independenceError !== undefined) throw new Error(independenceError)
+        }
         if (args.evidence_note?.trim()) throw new Error('evidence_note is for terminal tasks; record active work with output and structured evidence')
         // Blank optional list entries (e.g. changedPaths:[""]) must not be
         // persisted: hasValidQualityTaskFields rejects them on reload and
@@ -2023,7 +2066,10 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
           if (transition !== undefined) throw new Error(transition)
           task.status = args.status
         }
-        if (args.output !== undefined) task.output = args.output
+        if (args.output !== undefined) {
+          task.output = args.output
+          delete task.handoffProgress
+        }
         if (args.verdict !== undefined) task.verdict = args.verdict as ReviewVerdict
         if (findings !== undefined) task.findings = findings
         if (input.changedPaths !== undefined) task.changedPaths = input.changedPaths
@@ -2363,17 +2409,20 @@ export function registerAgentTeamsTools(ctx: Context, config: ToolsConfig): Agen
       const audit = await auditor.audit(workspace, team, stateRoot)
       const members = team.members
         .filter((member) => member.status !== 'removed')
-        .map((member) => ({
-          name: member.name,
-          role: member.role ?? '',
-          provider: member.provider ?? '',
-          model: member.model ?? '',
-          reasoning_effort: member.reasoningEffort ?? '',
-          tool_policy: member.toolPolicy ?? '',
-          status: member.status,
-          activity: member.id !== '' ? (activity.get(member.id) ?? 'unknown') : 'unspawned',
-          ...member.spawnError === undefined ? {} : { spawn_error: member.spawnError },
-        }))
+        .map((member) => {
+          const route = effectiveMemberRoute(member)
+          return {
+            name: member.name,
+            role: member.role ?? '',
+            provider: route.provider,
+            model: route.model,
+            reasoning_effort: route.reasoningEffort ?? '',
+            tool_policy: member.toolPolicy ?? '',
+            status: member.status,
+            activity: member.id !== '' ? (activity.get(member.id) ?? 'unknown') : 'unspawned',
+            ...member.spawnError === undefined ? {} : { spawn_error: member.spawnError },
+          }
+        })
       const tasks = team.tasks.map((task) => ({
         id: task.id,
         subject: task.subject,

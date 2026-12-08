@@ -7,10 +7,9 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SystemPrompt, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { NativeToolExecutor, apply as applyNativeExecutor } from '@deepseek-ai/dsh-tool-executor-native'
-import { PtcExecutor } from '@deepseek-ai/dsh-tool-executor-ptc'
 import { installTeamCapabilities, TEAM_MEMBER_PROMPT } from '../lib/capabilities.js'
 import { TEAM_TOOL_NAMES, MEMBER_TOOL_NAMES } from '../lib/tool-names.js'
 import { usageSectionText } from '../lib/index.js'
@@ -21,6 +20,8 @@ import { createTeamDir, archiveTeamDir, recordRetiredMemberIds } from '../lib/st
 const requireTools = createRequire(import.meta.resolve('@deepseek-ai/dsh-tools'))
 const requireDsh = createRequire(import.meta.resolve('@deepseek-ai/dsh/package.json'))
 const requireBase = createRequire(requireDsh.resolve('@deepseek-ai/dsh-base/package.json'))
+const { NativeToolRegistry, apply: applyNativeRegistry } = await import(pathToFileURL(requireBase.resolve('@deepseek-ai/dsh-tool-registry-native')).href)
+const { PtcToolRegistry } = await import(pathToFileURL(requireBase.resolve('@deepseek-ai/dsh-tool-registry-ptc')).href)
 const { ToolResultPruner } = await import(pathToFileURL(requireBase.resolve('@deepseek-ai/dsh-compaction-tool-result-pruner')).href)
 async function mountCodeRuntime(host, workspace) {
   const fibers = []
@@ -62,8 +63,8 @@ test('stable tool presentation uses real scoped registry and prompt assembly', a
   await prompt
   const tools = host.plugin(ToolRuntime)
   await tools
-  const nativeExecutor = host.plugin({ inject: ['tools'], apply: applyNativeExecutor })
-  await nativeExecutor
+  const nativeRegistry = host.plugin({ inject: ['tools'], apply: applyNativeRegistry })
+  await nativeRegistry
   const worker = await mountCodeRuntime(host, workspace)
   const agents = []
   const scopes = []
@@ -102,7 +103,7 @@ test('stable tool presentation uses real scoped registry and prompt assembly', a
   const plugin = { inject: ['tools', 'systemPrompt', 'agents'], apply(ctx) { installTeamCapabilities(ctx, options) } }
   let fiber = host.plugin(plugin)
   await fiber
-  const assemble = agent => host.systemPrompt.assemble({ agent, scope: agent })
+  const assemble = (agent, toolStep) => host.systemPrompt.assemble({ agent, scope: agent, ...(toolStep === undefined ? {} : { toolStep }) })
   const names = async agent => (await assemble(agent)).tools.map(tool => tool.name)
   let callSeq = 0
   const execute = async (agent, name, args = {}, signal = new AbortController().signal) => {
@@ -219,12 +220,13 @@ test('stable tool presentation uses real scoped registry and prompt assembly', a
     // A disposed record leaves the scope unavailable rather than falling back,
     // so each swap must dispose the previous declaration and replace it.
     let currentExecutor
-    const setPtc = () => { try { currentExecutor?.() } finally { currentExecutor = a.ctx.tools.setExecutor(new PtcExecutor(a.ctx)) } }
-    const backToNative = () => { try { currentExecutor?.() } finally { currentExecutor = a.ctx.tools.setExecutor(new NativeToolExecutor(a.ctx)) } }
+    const setPtc = () => { try { currentExecutor?.() } finally { currentExecutor = new PtcToolRegistry(a.ctx, { name: 'run_code' }).mountRoot() } }
+    const backToNative = () => { try { currentExecutor?.() } finally { currentExecutor = a.ctx.tools.setRoot(new NativeToolRegistry()) } }
     await t.test('scoped PTC presentation keeps the operation SDK stable after status', async () => {
       setPtc()
       try {
-        const assembly = await assemble(a)
+        const toolStep = ToolStep.capture(a.ctx.tools, a)
+        const assembly = await assemble(a, toolStep)
         const sdk = assembly.sections.find(section => section.name === 'tools:sdk').text
         assert.doesNotMatch(sdk, /agent_teams_open/)
         for (const name of TEAM_TOOL_NAMES) assert.ok(sdk.includes(name), name)
@@ -316,7 +318,7 @@ test('stable tool presentation uses real scoped registry and prompt assembly', a
   } finally {
     await fiber.dispose()
     for (const scope of scopes.reverse()) await scope.dispose()
-    await business.dispose(); await worker.dispose(); await nativeExecutor.dispose()
+    await business.dispose(); await worker.dispose(); await nativeRegistry.dispose()
     await tools.dispose(); await prompt.dispose(); await projections.dispose()
     await rm(workspace, { recursive: true, force: true })
   }

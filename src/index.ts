@@ -46,7 +46,7 @@ import { installTeamCapabilities } from './capabilities.ts'
 import { agentTeamsSource, observedSessionFormatVersion } from './harness-compat.ts'
 import { TEAM_TOOL_NAMES } from './tool-names.ts'
 
-import { readJsonRequest, RequestBodyError, writeJsonWithEtag, type WebRouteHost } from './web-routes.ts'
+import { authenticatedWebRoutes, readJsonRequest, RequestBodyError, writeJsonWithEtag, type BrowserRequestGate, type WebRouteHost } from './web-routes.ts'
 
 /** Web-server service key candidates, newest first. */
 const WEB_SERVER_KEYS = ['webServer', 'httpServer'] as const
@@ -85,7 +85,14 @@ export interface Config {
   executionPrompt?: string
   /** Plugin-wide fallback route for unavailable member models. */
   fallback?: import('./profiles.ts').TeamModelFallbackConfig
-  /** Member delegation depth cap (default `0`; `0` forbids delegation entirely). */
+  /**
+   * Member delegation depth cap, relative to the member (default `0`; `0`
+   * forbids delegation entirely; `1` permits a member's direct children). The
+   * Host's absolute subagent depth budget still applies on top of it and is
+   * not raised by this option: a member already occupies Host delegation depth
+   * 1, so one further level needs the Host setting `subagent.maxDepth` to be at
+   * least 2 as well.
+   */
   memberMaxDepth?: number
   /** Team size cap in members (default `8`). */
   maxMembers?: number
@@ -251,7 +258,7 @@ export function apply(ctx: Context, config: Config): void {
     const rawWebServer = (ctx.get(WEB_SERVER_KEYS[0]) ?? ctx.get(WEB_SERVER_KEYS[1])) as WebRouteHost | undefined
     const workspaceRegistry = (ctx.get(WORKSPACE_KEYS[0]) ?? ctx.get(WORKSPACE_KEYS[1])) as WorkspaceRegistry | undefined
     if (rawWebServer === undefined || workspaceRegistry === undefined) return
-    const webServer = rawWebServer
+    const webServer = authenticatedWebRoutes(rawWebServer, () => ctx.get('connection') as BrowserRequestGate | undefined)
     webRegistered = true
 
     // Activity panel data route: the browser floater polls this for team
@@ -260,7 +267,6 @@ export function apply(ctx: Context, config: Config): void {
     ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/plugins/dsh-agent-teams/state',
-    auth: 'required',
     handler: async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://x')
       const captainSessionId = url.searchParams.get('session')?.trim() || undefined
@@ -282,7 +288,6 @@ export function apply(ctx: Context, config: Config): void {
     ctx.effect(() => webServer.register({
       kind: 'exact',
       path: '/plugins/dsh-agent-teams/halt',
-      auth: 'required',
       handler: async (req, res) => {
         if (req.method !== 'POST') {
           res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' })
@@ -338,7 +343,6 @@ export function apply(ctx: Context, config: Config): void {
     ctx.effect(() => webServer.register({
       kind: 'exact',
       path: '/plugins/dsh-agent-teams/plan',
-      auth: 'required',
       handler: async (req, res) => {
         if (req.method !== 'POST') {
           res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' })
@@ -491,7 +495,6 @@ export function apply(ctx: Context, config: Config): void {
     ctx.effect(() => webServer.register({
       kind: 'prefix',
       path: '/plugins/dsh-agent-teams/assets',
-      auth: 'required',
     handler: async (req, res) => {
       let name: string
       try {

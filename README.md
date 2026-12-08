@@ -36,7 +36,7 @@ Ask in natural language. The plugin provides the team protocol, 14 coordination 
 
 ## Releases
 
-The ordinary [latest release](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest) remains AgentTeams `0.1.31` on Harness `0.2.2-rc.5`. The opt-in `0.1.32-alpha.0` preview targets Harness `0.2.3-alpha.2` only and uses npm's `next` channel; it does not replace the stable recommendation. See the [tested matrix](./compatibility.json) and [release notes](./release-notes/v0.1.31.md).
+[Latest release](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest) adds Harness `0.2.3-alpha.3` preview support and web auth compatibility, introduces the global read-only Team Console, preserves bounded worker handoff progress across reassignments, and hardens review quality gates and active fallback route reporting. Harness `0.2.2-rc.5` remains the recommended host. See the [tested matrix](./compatibility.json) and [release notes](./release-notes/v0.1.32.md).
 
 ## Why AgentTeams?
 
@@ -44,6 +44,7 @@ The ordinary [latest release](https://github.com/NanmiCoder/dsh-agent-teams/rele
 | --- | --- |
 | **Captain-led delegation** | The current session creates the team, assigns roles, and consolidates the final result. |
 | **Durable members** | Members are continuable DSH sub-agents that can be woken for focused follow-up turns. |
+| **Worker handoff** | When a captain reassigns active work to another member, that member receives the progress the previous owner explicitly saved with `agent_teams_update_task(status="in_progress", output=...)`. |
 | **Dependency-aware tasks** | Tasks move through explicit states and cannot be claimed before their dependencies finish. |
 | **Automatic reuse and safe takeover** | Idle members claim the next ready task; reassignment revokes stale attempts before new work starts, and cold recovery retries stranded open attempts. |
 | **Direct messaging** | Members send durable mailbox messages directly to teammates or the captain—no relay required. |
@@ -55,14 +56,20 @@ The conversation card and activity panel use Harness's official locale service. 
 
 ## Install and choose versions
 
-**Stable recommendation: DeepSeek Harness `0.2.2-rc.5` + AgentTeams `0.1.31`.**
+**Recommended pair: DeepSeek Harness `0.2.2-rc.5` + AgentTeams `0.1.32`.**
 
 | Use case | DeepSeek Harness | AgentTeams plugin |
 | --- | --- | --- |
-| **Ordinary stable** | **`0.2.2-rc.5`** | **`0.1.31` (`latest`)** |
-| Opt-in Alpha preview | `0.2.3-alpha.2` | `0.1.32-alpha.0` (`next`) |
+| **Recommended** | **`0.2.2-rc.5`** | **`0.1.32`** |
+| Other tested RCs | `0.2.2-rc.2`, `0.2.2-rc.1`, `0.2.1-rc.3`, `0.2.1-rc.2` | `0.1.32` |
+| Previous recommended RC | `0.2.1-rc.1`, `0.2.0-rc.2`, `0.1.7-rc.2` | `0.1.32` |
+| Legacy RC | `0.1.5-rc.1`, `0.1.5-rc.2`, `0.1.5-rc.3` | `0.1.32` |
+| Retaining an older RC | `0.1.2-rc.1` | `0.1.32` |
+| Developer Alpha testing | `0.2.3-alpha.3`, `0.1.2-alpha.5` | `0.1.32` |
+| Retaining an older Alpha | `0.1.2-alpha.2` | `0.1.32` |
+| Other installable hosts | At or above `0.1.2-alpha.2` | `0.1.32` |
 
-The current preview CI matrix verifies `0.2.3-alpha.2` on Ubuntu and Windows. Its installer range is `>=0.2.3-alpha.2 <0.3.0-0`; older 0.2.2 hosts stay on the stable plugin.
+CI verifies the exact hosts listed above the last row. The installer accepts other hosts at or above the minimum version.
 
 ### Desktop app
 
@@ -78,13 +85,13 @@ This installs from the default branch and is available immediately after release
 github:NanmiCoder/dsh-agent-teams
 ```
 
-For npm installation, enter the versioned spec `@nanmicoder/dsh-agent-teams@0.1.31`. Desktop's pnpm 11 defaults to a 24-hour minimum release age: for 24 hours after a release, a bare package name or `@latest` installs the previous version even when the preview shows the newest one, and the installation fails if that version is incompatible with your host. An exact version installs immediately. Changing registry mirrors does not remove this policy. GitHub access is required for the Git route; it may contain newer code than npm.
+For npm installation, enter the versioned spec `@nanmicoder/dsh-agent-teams@0.1.32`. Desktop's pnpm 11 defaults to a 24-hour minimum release age: for 24 hours after a release, a bare package name or `@latest` installs the previous version even when the preview shows the newest one, and the installation fails if that version is incompatible with your host. An exact version installs immediately. Changing registry mirrors does not remove this policy. GitHub access is required for the Git route; it may contain newer code than npm.
 
-For an existing npm installation, open **Plugins**, check for updates, then select **0.1.31** and confirm **Update**. The desktop updater requests the selected exact plugin version.
+For an existing npm installation, open **Plugins**, check for updates, then select **0.1.32** and confirm **Update**. The desktop updater requests the selected exact plugin version.
 
 Install it, then choose **Enable now**. If the host asks for a restart, restart the desktop app. Do not disable compatibility checks or the global release-age policy to install the plugin.
 
-Use the desktop app's built-in updater when it offers `0.2.2-rc.5`. AgentTeams `0.1.31` supports that host through the ordinary plugin channel. Desktop manages its bundled Harness independently of the global CLI. Use the CLI shipped with Desktop when managing its profile from a terminal.
+Use the desktop app's built-in updater when it offers `0.2.2-rc.5`. AgentTeams `0.1.32` supports that host through the ordinary plugin channel. Desktop manages its bundled Harness independently of the global CLI. Use the CLI shipped with Desktop when managing its profile from a terminal.
 
 ### CLI / Web: 1. Install DeepSeek Harness
 
@@ -97,16 +104,10 @@ The command selects the host's npm `latest`. To install the recommended host exp
 
 ### CLI / Web: 2. Install the AgentTeams plugin
 
-Install or upgrade from npm with an exact version (currently `0.1.31`):
+Install or upgrade from npm with an exact version (currently `0.1.32`):
 
 ```sh
-dsh plugin --profile web add --save-exact @nanmicoder/dsh-agent-teams@0.1.31
-```
-
-For the opt-in Alpha pair, first use Harness `0.2.3-alpha.2`, then install the plugin preview explicitly:
-
-```sh
-dsh plugin --profile web add --save-exact @nanmicoder/dsh-agent-teams@0.1.32-alpha.0
+dsh plugin --profile web add --save-exact @nanmicoder/dsh-agent-teams@0.1.32
 ```
 
 For a CLI-managed installation, replace `web` with your active CLI profile. **Stop and restart that profile's Harness process, then refresh the browser.** Installing the plugin does not upgrade Harness; the host and plugin have independent `latest` channels.
@@ -193,7 +194,7 @@ Defaults work without extra setup. A trusted profile can override member behavio
         deny: [web_search]
 ```
 
-`memberMaxDepth` defaults to `0`: team members cannot create nested subagents. Set `1` to explicitly permit one descendant level; the limit also covers runtime/code-tool calls. Default members report through team messages only, avoiding duplicate native parent reports. Idle roster members make no model requests. Task assignments start distinct turns; coordination joins the nearest model step. Acceptance and consumption are tracked separately. Removal/archive drains the selected branch and its pending input before reporting success.
+`memberMaxDepth` defaults to `0`: team members cannot create nested subagents. It counts levels *relative to the member*: `1` permits a member's direct children, and the limit also covers runtime/code-tool calls. It cannot exceed the Host's absolute depth budget: a member already occupies Host delegation depth `1`, so allowing one descendant level also requires the Host setting `subagent.maxDepth` — **Plugins → Subagent → Limits → "Maximum recursion depth"**, or `config.maxDepth` on the `subagent` entry of the profile's Cordis patch — to be at least `2`. The effective number of descendant levels is `min(memberMaxDepth, max(0, hostMaxDepth − memberDepth))`; a delegation tool that declares its own `maxDepth` overrides the Host setting, and Host setting changes apply on the next delegation attempt. When the Host refuses a member's delegation because of depth, the tool result names the attempted depth, the current limit and the setting to raise. Default members report through team messages only, avoiding duplicate native parent reports. Idle roster members make no model requests. Task assignments start distinct turns; coordination joins the nearest model step. Acceptance and consumption are tracked separately. Removal/archive drains the selected branch and its pending input before reporting success.
 
 `toolPolicies` is owner configuration: reusable per-member tool policies keyed by id. A member *selects* one by id — `tool_policy` on `agent_teams_add_member`, a member row of an inline `plan`, or a profile member row. The Captain model can select a declared policy but can never submit raw allow/deny lists or invent one at runtime.
 
