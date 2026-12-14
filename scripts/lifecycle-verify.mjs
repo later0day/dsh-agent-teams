@@ -181,7 +181,7 @@ const ctx = {
     },
     getProvider(name) {
       if (name !== 'spawn') return undefined
-      return { prepareContinuable() {}, capabilities: { persona: true, toolFilter: true } }
+      return { continuable: true, capabilities: { persona: true, toolFilter: true } }
     },
     list() {
       return ['spawn']

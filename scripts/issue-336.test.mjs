@@ -83,7 +83,7 @@ test('status reads and acknowledges only mail belonging to the authorized partic
     tools: { register: tool => tools.set(tool.name, tool) },
     subagents: {
       registerContinuableSetup() {}, list: () => ['spawn'],
-      getProvider: () => ({ prepareContinuable() {}, capabilities: { persona: true, toolFilter: true } }),
+      getProvider: () => ({ continuable: true, capabilities: { persona: true, toolFilter: true } }),
       async listChildren() { return [] }, async listDescendants() { return [] },
       async drainContinuableChildren() {}, async followup() {}, interrupt() {},
     },

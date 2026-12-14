@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolRuntime } from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -57,6 +58,7 @@ test('stable tool presentation uses real scoped registry and prompt assembly', a
   const workspace = await mkdtemp(join(tmpdir(), 'agent-teams-capabilities-'))
   const stateRoot = join(workspace, '.agent-teams')
   const host = new Context()
+  new MemorySessionDataService(host)
   const projections = host.plugin(SessionProjectionRegistry)
   await projections
   const prompt = host.plugin(SystemPrompt, { includeHarnessIdentity: false })

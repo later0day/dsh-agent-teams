@@ -1509,7 +1509,7 @@ await spawnMember(
   {
     subagents: {
       getProvider: () => ({
-        prepareContinuable: () => undefined,
+        continuable: true,
         capabilities: { persona: true, toolFilter: true },
       }),
       list: () => ['spawn'],

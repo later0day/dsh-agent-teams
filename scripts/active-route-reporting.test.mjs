@@ -11,6 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { ToolRuntime } from '@deepseek-ai/dsh-tools'
@@ -30,6 +31,7 @@ const noop = () => {}
 async function mountFixture() {
   const workspace = await mkdtemp(join(tmpdir(), 'agentteams-active-route-'))
   const host = new Context()
+  new MemorySessionDataService(host)
   await host.plugin(SessionProjectionRegistry)
   const prompt = host.plugin(SystemPrompt, { includeHarnessIdentity: false })
   await prompt

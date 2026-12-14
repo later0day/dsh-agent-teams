@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SubagentRuntime } from '@deepseek-ai/dsh-subagent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { drainMemberChildren, guardSubagentCreation, guardSubagentDelivery, installContinuableMemberSetup, memberToolFilter, queueMemberPrompt, restrictableToolNames, findOwnSessionEvent, startMember, steerMemberPrompt } from '../lib/harness-compat.js'
@@ -174,6 +175,7 @@ await test('native SubagentRuntime keeps its receiver through FIFO delivery and 
   const host = new Context()
   t.after(() => host.fiber.dispose())
   host.provide('workingDirectory', {})
+  new MemorySessionDataService(host)
   await host.plugin(SessionProjectionRegistry)
   await host.plugin(SubagentRuntime)
   const runtime = host.subagents
@@ -433,7 +435,7 @@ for (const fallbackActive of [false, true]) {
 await test('spawn explicitly passes reasoning effort, preserving persona and tool filters', async () => {
   let received
   const ctx = { subagents: {
-    getProvider: () => ({ prepareContinuable() {}, capabilities: { persona: true, toolFilter: true } }),
+    getProvider: () => ({ continuable: true, capabilities: { persona: true, toolFilter: true } }),
     startContinuable: async spec => { received = spec; return { childId: 'child' } },
   } }
   const captain = { id: 'captain' }
@@ -475,7 +477,7 @@ await test('depth deny entries resolve against the host tool registry (#163, #16
   // End to end through spawnMember on a host whose registry lacks `subagent`.
   let received
   const ctx = { subagents: {
-    getProvider: () => ({ prepareContinuable() {}, capabilities: { persona: true, toolFilter: true } }),
+    getProvider: () => ({ continuable: true, capabilities: { persona: true, toolFilter: true } }),
     startContinuable: async spec => { received = spec; return { childId: 'child' } },
   } }
   const captain = { id: 'captain', ctx: { tools: { view: () => ({ restrictableNames: hostNames }) } } }
