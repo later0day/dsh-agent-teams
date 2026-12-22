@@ -201,6 +201,11 @@ const teamConsoleStateSource = await readFile(new URL('../src/client/team-consol
 const teamListSource = await readFile(new URL('../src/client/TeamList.tsx', import.meta.url), 'utf8')
 const sessionNavigationSource = await readFile(new URL('../src/client/session-navigation.ts', import.meta.url), 'utf8')
 const agentTeamsCardCss = await readFile(new URL('../src/client/AgentTeamsCard.module.css', import.meta.url), 'utf8')
+const sessionPanelCss = await readFile(new URL('../src/client/TeamSessionPanel.module.css', import.meta.url), 'utf8')
+const runtimeControlsCss = await readFile(new URL('../src/client/RuntimeControls.module.css', import.meta.url), 'utf8')
+const memberInspectorCss = await readFile(new URL('../src/client/MemberInspector.module.css', import.meta.url), 'utf8')
+const workspaceActivityCss = await readFile(new URL('../src/client/WorkspaceActivity.module.css', import.meta.url), 'utf8')
+const themeTokensCss = await readFile(new URL('../src/client/ThemeTokens.module.css', import.meta.url), 'utf8')
 const agentTeamsCardSource = await readFile(new URL('../src/client/AgentTeamsCard.tsx', import.meta.url), 'utf8')
 const artworkSource = await readFile(new URL('../src/client/artwork.ts', import.meta.url), 'utf8')
 const hostSource = await readFile(new URL('../src/index.ts', import.meta.url), 'utf8')
@@ -222,17 +227,15 @@ check(
     && clientIndexSource.includes("'uiConversation', 'slots', 'sessions', 'locale', 'modelDirectories'")
     && clientIndexSource.includes('ctx.uiConversation.events.register(agentTeamsCardDefinition)')
     && clientIndexSource.includes('ctx.locale.register(AGENT_TEAMS_LOCALE_NAMESPACE, { zh, en })')
-    && clientIndexSource.match(/locale:\s*AGENT_TEAMS_LOCALE_NAMESPACE/gu)?.length === 7,
+    && (clientIndexSource.match(/locale:\s*AGENT_TEAMS_LOCALE_NAMESPACE/gu)?.length ?? 0) >= 7,
 )
 check(
-  'global console registers the main key before the sidebar entry and reserves leading clearance',
-  clientIndexSource.includes("ctx.slots.inject('sidebar.panellist'")
-    && clientIndexSource.includes("name: 'sidebar.panellist'")
-    && clientIndexSource.includes('id: CONSOLE_PANEL_ID')
-    && clientIndexSource.includes("ctx.slots.inject('main'")
+  'global console stays reachable from the right workspace without a sidebar or composer entry',
+  clientIndexSource.includes("ctx.slots.inject('main'")
     && clientIndexSource.includes("name: 'main'")
     && clientIndexSource.includes('key: CONSOLE_PANEL_ID')
-    && clientIndexSource.indexOf("ctx.slots.inject('main'") < clientIndexSource.indexOf("ctx.slots.inject('sidebar.panellist'")
+    && clientIndexSource.includes('openConsole: () => openConsole(CONSOLE_PANEL_ID)')
+    && !/sidebar\.(?:panellist|session\.row)|conversation\.input\./u.test(clientBundle)
     && teamConsoleSource.includes("export const CONSOLE_PANEL_ID = 'agent-teams-console'")
     && teamConsoleCss.includes('--dsh-frame-leading-clearance'),
 )
@@ -258,7 +261,7 @@ check(
     && teamListSource.includes('consoleWorkspaceLabel'),
 )
 check(
-  'console details reuse TeamSection in read-only mode',
+  'console details reuse TeamSection with read-only mode for historic archives',
   teamConsoleSource.includes('TeamSection')
     && teamConsoleSource.includes('workspace')
     && teamConsoleSource.includes('historic={selected.historic}')
@@ -266,7 +269,7 @@ check(
     && activityPanelSource.includes('readonly readOnly?: boolean')
     && activityPanelSource.includes('!readOnly')
     && !teamConsoleSource.includes('ACTIVITY_HALT_URL'),
-  'the console MVP must not expose stop, edit, or approval actions',
+  'the console must keep historic archives read-only while delegating live actions to TeamSection',
 )
 check(
   'member navigation restores the console page and team selection instead of browser history',
@@ -285,8 +288,7 @@ check(
 )
 check(
   'stop-team control lives in the team panel and requires confirmation',
-  !clientIndexSource.includes("conversation.input.dock")
-    && activityPanelSource.includes('className={css.teamStopButton}')
+  activityPanelSource.includes('className={css.teamStopButton}')
     && activityPanelSource.includes('<Modal')
     && activityPanelSource.includes('ACTIVITY_HALT_URL'),
 )
@@ -418,11 +420,27 @@ check(
 )
 check(
   'all client surfaces consume host semantic colors without redefining the host palette',
-  [activityPanelCss, agentTeamsCardCss].every(css =>
+  [
+    activityPanelCss,
+    agentTeamsCardCss,
+    sessionPanelCss,
+    runtimeControlsCss,
+    memberInspectorCss,
+    workspaceActivityCss,
+    teamConsoleCss,
+    themeTokensCss,
+  ].every(css =>
     !/--dsw-[a-z0-9-]+\s*:/.test(css)
     && !/--dsw-static-/.test(css)
+    && !/--dsh-(?:border|surface|accent|text)-/.test(css)
     && !/--dsw-alias-(?:line-|bg-fill-|bg-module[),]|label-on-fill|state-(?:danger|warning)[),]|state-success[),])/.test(css)),
-  'light-only palette bridges or undefined legacy tokens break dark mode and portaled surfaces',
+  'light-only palette bridges, invented --dsh-* color tokens, or undefined legacy tokens break dark mode and portaled surfaces',
+)
+check(
+  'staged plan checkboxes are excluded from full-width input rules',
+  !/\.planCard\s+input\s*[,{]/.test(activityPanelCss)
+    && activityPanelCss.includes(".planCard input:not([type='checkbox'])"),
+  'broad .planCard input rules crush member rows when checkboxes are present',
 )
 check(
   'working member and captain states use the host semantic business color',

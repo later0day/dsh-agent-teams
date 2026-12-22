@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the official browser locale service into ClientContext.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Conversation folding is target-neutral; keyed Chat rendering is owned by
@@ -27,7 +27,12 @@ import { agentTeamsCardDefinition } from './agent-teams-card-definition.ts'
 import { ConsoleReturnButton, TeamConsole, CONSOLE_PANEL_ID, type ConsoleReturnInjected, type TeamConsoleInjected } from './TeamConsole.tsx'
 import { createTeamConsoleState } from './team-console-state.ts'
 import { createConsoleReturnTarget, openMemberFromConsole } from './session-navigation.ts'
-import { IconTeamsConsole } from './icons.tsx'
+import {
+  createTeamSessionActivitySource,
+  SessionPanelTeamActions,
+  SessionPanelTeamSection,
+  TeamActivityIcon,
+} from './TeamSessionPanel.tsx'
 import {
   AGENT_TEAMS_LOCALE_NAMESPACE, en, zh, type AgentTeamsLocaleKey,
 } from './locales.ts'
@@ -54,12 +59,30 @@ function HiddenAgentTeamsCommand(): null {
   return null
 }
 
-/**
- * Register the activity monitor in the shell's additive overlay and the
- * in-conversation team card. The card's activity button re-opens a folded
- * monitor via a window event — the recovery path for an old session.
- */
+// Bound once by the client bundle. Harness 0.2.3-alpha.1+ installs these descriptors
+// into the presentation document and owns their disposal and replacement.
+declare const __agentTeamsStylesheets: Record<string, { text(): string }>
+
+function installLegacyStyles(ctx: ClientContext): void {
+  if (typeof document === 'undefined' || typeof __agentTeamsStylesheets === 'undefined') return
+  const modules = ctx.get('modules' as never) as { activeRecords?: unknown } | undefined
+  if (typeof modules?.activeRecords === 'function') return
+  ctx.effect(() => {
+    const tags = Object.entries(__agentTeamsStylesheets).map(([path, sheet]) => {
+      const tag = document.createElement('style')
+      tag.dataset.plugin = '@nanmicoder/dsh-agent-teams'
+      tag.dataset.pluginCss = path
+      tag.textContent = sheet.text()
+      document.head.appendChild(tag)
+      return tag
+    })
+    return () => { for (const tag of tags) tag.remove() }
+  }, 'agent-teams: legacy client styles')
+}
+
+/** Register conversation cards, the team workspace and the legacy overlay. */
 export function apply(ctx: ClientContext): void {
+  installLegacyStyles(ctx)
   const bridge = createWorkspaceBridge()
   const state = createWorkspaceState()
   const consoleState = createTeamConsoleState()
@@ -77,6 +100,20 @@ export function apply(ctx: ClientContext): void {
   const openMember = (parentId: SessionId, childId: SessionId): void => {
     void openMemberRequest(parentId, childId)
   }
+  const openMemberInSidebar = (parentId: SessionId, childId: SessionId): void => {
+    const sidebar = bridge.getSnapshot() as unknown as {
+      openResource?: (address: string, options?: Record<string, unknown>) => void
+    } | undefined
+    if (typeof sidebar?.openResource === 'function') {
+      try {
+        const address = `dsh-resource://subagentchat/session/${encodeURIComponent(childId)}?parent=${encodeURIComponent(parentId)}&mode=continuable`
+        sidebar.openResource(address, { kind: 'subagentchat', preferNewPane: true })
+        return
+      } catch { /* fall through to main navigation */ }
+    }
+    openMember(parentId, childId)
+  }
+  const remoteClient = (): unknown => ctx.get('remote' as never)
   const openConsole = (panelId: string): boolean => {
     try {
       if (typeof ctx.layout.selectPanel !== 'function') return false
@@ -95,9 +132,6 @@ export function apply(ctx: ClientContext): void {
       () => openMemberRequest(parentId, childId),
     )
   }
-  const ConsolePanelIcon = ({ size, active }: PropsRuntime<'sidebar.panellist'>) => (
-    <IconTeamsConsole size={size} active={active} />
-  )
   const Panel = ({ t, usePanelInfo }: PropsLocale<'agentTeams'> & PanelNavigationProps) => {
     // A host's standard hook set is fixed for this mounted plugin instance.
     const usePanel = usePanelInfo ?? useLegacyPanelInfo
@@ -135,7 +169,14 @@ export function apply(ctx: ClientContext): void {
       const dispose = native.slots.register({
         name: 'sidebar.right.pane.tab', key: TEAM_TAB_ID,
         locale: AGENT_TEAMS_LOCALE_NAMESPACE,
-        inject: () => ({ state, modelDirectories: native.modelDirectories, openMember }),
+        inject: () => ({
+          state,
+          modelDirectories: native.modelDirectories,
+          openConsole: () => openConsole(CONSOLE_PANEL_ID),
+          openMember,
+          openMemberInSidebar,
+          remote: remoteClient(),
+        }),
       }, WorkspaceActivity)
       bridge.set(native.sidebarRight)
       return () => { bridge.set(undefined); dispose() }
@@ -150,11 +191,8 @@ export function apply(ctx: ClientContext): void {
     locale: AGENT_TEAMS_LOCALE_NAMESPACE,
   }, Panel))
 
-  // Global console. Register the main panel before exposing the sidebar entry
-  // and return button so clicking either control can never target an
-  // unregistered main key; reverse-order disposal also tears down navigation
-  // before removing the panel. Older hosts without sidebar.panellist keep the
-  // existing card, floater, and right-tab behavior with no sidebar entry.
+  // The right workspace opens the cross-workspace console. Member transcripts
+  // can return to that console without requiring a left navigation entry.
   ctx.slots.inject('main', () => {
     const disposePanel = ctx.slots.register({
       name: 'main',
@@ -163,30 +201,24 @@ export function apply(ctx: ClientContext): void {
       inject: (): TeamConsoleInjected => ({
         state: consoleState,
         openMember: openConsoleMember,
+        openMemberInSidebar,
+        modelDirectories: ctx.modelDirectories,
+        remote: remoteClient(),
         navigation: consoleNavigation,
       }),
     }, TeamConsole)
-    const disposeEntry = ctx.slots.inject('sidebar.panellist', () => {
-      const disposeNav = ctx.slots.register({
-        name: 'sidebar.panellist',
-        id: CONSOLE_PANEL_ID,
-        order: 20,
-        label: () => ctx.locale.bind(AGENT_TEAMS_LOCALE_NAMESPACE)('console.navLabel'),
-      }, ConsolePanelIcon)
-      const disposeReturn = ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
-        name: 'conversation.session.header.actions',
-        id: 'agent-teams-console-return',
-        order: 51,
-        locale: AGENT_TEAMS_LOCALE_NAMESPACE,
-        inject: (): ConsoleReturnInjected => ({
-          navigation: consoleNavigation,
-          state: consoleState,
-          openConsole,
-        }),
-      }, ConsoleReturnButton))
-      return [disposeNav, disposeReturn]
-    })
-    return [disposePanel, disposeEntry]
+    const disposeReturn = ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+      name: 'conversation.session.header.actions',
+      id: 'agent-teams-console-return',
+      order: 51,
+      locale: AGENT_TEAMS_LOCALE_NAMESPACE,
+      inject: (): ConsoleReturnInjected => ({
+        navigation: consoleNavigation,
+        state: consoleState,
+        openConsole,
+      }),
+    }, ConsoleReturnButton))
+    return [disposePanel, disposeReturn]
   })
 
   // The host command is only the slash-menu/admission surface. Its input is
@@ -206,4 +238,48 @@ export function apply(ctx: ClientContext): void {
       openMember, workspaceBridge: bridge,
     }),
   }, AgentTeamsCard))
+
+  // Session panel slots and activity service are optional on older clients.
+  const dynamicSlots = ctx.slots as unknown as {
+    inject(name: string, setup: () => unknown): () => void
+    register(spec: Record<string, unknown>, component: unknown): () => void
+  }
+
+  const optionalInject = ctx.inject as unknown as (
+    deps: readonly string[],
+    setup: (scope: ClientContext & {
+      sessionPanelActivities: { register(source: ReturnType<typeof createTeamSessionActivitySource>): () => void }
+    }) => void,
+  ) => void
+  optionalInject.call(ctx, ['sessionPanelActivities'], (panelCtx) => {
+    const t = panelCtx.locale.bind(AGENT_TEAMS_LOCALE_NAMESPACE)
+    panelCtx.effect(
+      () => panelCtx.sessionPanelActivities.register(createTeamSessionActivitySource(() => t('sessionPanel.title'))),
+      'agent-teams: session island activity source',
+    )
+  })
+  dynamicSlots.inject('conversation.session.panel.activity.icon', () => dynamicSlots.register({
+    name: 'conversation.session.panel.activity.icon',
+    key: 'agent-teams',
+  }, TeamActivityIcon))
+  dynamicSlots.inject('conversation.session.panel.section', () => dynamicSlots.register({
+    name: 'conversation.session.panel.section',
+    id: 'agent-teams',
+    order: 260,
+    label: () => ctx.locale.bind(AGENT_TEAMS_LOCALE_NAMESPACE)('sessionPanel.title'),
+    locale: AGENT_TEAMS_LOCALE_NAMESPACE,
+  }, ({ sessionId, dismissOverlay, t }: { sessionId: string; dismissOverlay?: () => void; t: PropsLocale<'agentTeams'>['t'] }) => (
+    <SessionPanelTeamSection
+      sessionId={sessionId}
+      dismissOverlay={dismissOverlay}
+      openWorkspace={() => { bridge.getSnapshot()?.openTab(TEAM_TAB_KIND) }}
+      t={t}
+    />
+  )))
+  dynamicSlots.inject('conversation.session.panel.section.actions', () => dynamicSlots.register({
+    name: 'conversation.session.panel.section.actions',
+    key: 'agent-teams',
+  }, ({ sessionId }: { sessionId: string }) => (
+    <SessionPanelTeamActions sessionId={sessionId} />
+  )))
 }

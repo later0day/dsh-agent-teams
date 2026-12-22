@@ -1,24 +1,30 @@
-/** Global, read-only AgentTeams console registered as a main panel. */
+/** Global interactive AgentTeams console registered as a main panel. */
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { ModelDirectory, ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ConsoleReturnTarget, ConsoleReturnTargetStore } from './session-navigation.ts'
-import type { TeamConsoleStore } from './team-console-state.ts'
+import type { ConsolePollingController, TeamConsoleStore } from './team-console-state.ts'
 import type { AgentTeamsTranslate } from './locales.ts'
+import { subscribeActivityRefresh } from './activity-monitor.ts'
 import { TeamSection } from './ActivityPanel.tsx'
 import { TeamList, WorkspaceFilter, consoleWorkspaceLabel } from './TeamList.tsx'
 import { IconPanelLeftOutline16, IconWarningOutline16 } from './icons.tsx'
 import { LEAD_ART } from './artwork.ts'
 import { startConsolePolling } from './team-console-state.ts'
+import theme from './ThemeTokens.module.css'
 import css from './TeamConsole.module.css'
 
-/** Sidebar list id and main-panel key; they must stay identical. */
+/** Main-panel key used by the workspace and member return action. */
 export const CONSOLE_PANEL_ID = 'agent-teams-console'
 
 export interface TeamConsoleInjected {
   readonly state: TeamConsoleStore
   readonly openMember: (parentId: SessionId, childId: SessionId, teamKey: string) => void
+  readonly openMemberInSidebar?: (parentId: SessionId, childId: SessionId) => void
+  readonly modelDirectories?: ModelDirectoryResolver
+  readonly remote?: unknown
   readonly navigation: ConsoleReturnTargetStore
 }
 
@@ -53,10 +59,11 @@ function ConsoleLoading({ t }: { readonly t: AgentTeamsTranslate }) {
  * while the main key is selected and the document is visible, and every
  * controller is stopped on cleanup, panel switch, or unmount.
  */
-export function TeamConsole({ state, openMember, navigation, usePanelInfo, t }: TeamConsoleProps) {
+export function TeamConsole({ state, openMember, openMemberInSidebar, modelDirectories, remote, navigation, usePanelInfo, t }: TeamConsoleProps) {
   const active = usePanelInfo((info) => info.activePanelId === CONSOLE_PANEL_ID)
   const snapshot = useSyncExternalStore(state.subscribe, state.getSnapshot, state.getSnapshot)
   const [retry, setRetry] = useState(0)
+  const controllerRef = useRef<ConsolePollingController | null>(null)
   const [pageVisible, setPageVisible] = useState(() => (
     typeof document === 'undefined' || document.visibilityState !== 'hidden'
   ))
@@ -76,7 +83,13 @@ export function TeamConsole({ state, openMember, navigation, usePanelInfo, t }: 
       publish: (update) => { state.apply(update) },
       getRows: state.getRows,
     })
-    return () => { controller.stop() }
+    controllerRef.current = controller
+    const stopRefresh = subscribeActivityRefresh(() => { void controller.requestNow() })
+    return () => {
+      stopRefresh()
+      if (controllerRef.current === controller) controllerRef.current = null
+      controller.stop()
+    }
   }, [active, pageVisible, retry, state])
 
   // Selecting the console is itself a completed return; do not keep a stale
@@ -101,14 +114,14 @@ export function TeamConsole({ state, openMember, navigation, usePanelInfo, t }: 
 
   return (
     <div
-      className={css.root}
+      className={`${css.root} ${theme.porcelainScope}`}
       data-agent-teams-console
       data-console-status={snapshot.status}
       data-console-active={active || undefined}
     >
       <header className={css.head}>
         <div className={css.heading}>
-          <img src={LEAD_ART} alt="" aria-hidden />
+          <img src={LEAD_ART} width="40" height="40" alt="" aria-hidden />
           <div>
             <span className={css.eyebrow}>{t('console.eyebrow')}</span>
             <h1>{t('console.title')}</h1>
@@ -178,23 +191,40 @@ export function TeamConsole({ state, openMember, navigation, usePanelInfo, t }: 
             />
           )}
 
-          {selected !== undefined && (
-            <section className={css.detailSection} data-console-detail>
-              <header className={css.detailHead}>
-                <span>{consoleWorkspaceLabel(selected.team.workspace, t)}</span>
-                <span>{t('console.readOnly')}</span>
-              </header>
-              <TeamSection
-                key={selected.key}
-                team={selected.team}
-                workspace
-                historic={selected.historic}
-                readOnly
-                onNavigate={(parentId, childId) => { openMember(parentId, childId, selected.key) }}
-                t={t}
-              />
-            </section>
-          )}
+          {selected !== undefined && (() => {
+            let stagedDirectory: ModelDirectory | undefined
+            if (!selected.historic && selected.team.phase === 'staged' && modelDirectories !== undefined) {
+              try {
+                stagedDirectory = modelDirectories.directoryFor(selected.team.captainSessionId as SessionId)
+              } catch {
+                stagedDirectory = undefined
+              }
+            }
+            const refreshConsole = (): void => { void controllerRef.current?.requestNow() }
+            return (
+              <section className={css.detailSection} data-console-detail>
+                <header className={css.detailHead}>
+                  <span>{consoleWorkspaceLabel(selected.team.workspace, t)}</span>
+                  <span>{selected.historic ? t('console.readOnly') : t('console.interactive')}</span>
+                </header>
+                <TeamSection
+                  key={selected.key}
+                  team={selected.team}
+                  workspace
+                  historic={selected.historic}
+                  readOnly={selected.historic}
+                  modelDirectory={stagedDirectory}
+                  remote={remote}
+                  onRefresh={refreshConsole}
+                  onContinuePlanning={refreshConsole}
+                  onDiscarded={refreshConsole}
+                  onOpenSidePane={openMemberInSidebar}
+                  onNavigate={(parentId, childId) => { openMember(parentId, childId, selected.key) }}
+                  t={t}
+                />
+              </section>
+            )
+          })()}
         </main>
       </div>
     </div>
@@ -242,7 +272,7 @@ export function ConsoleReturnButton({ sessionId, navigation, state, openConsole,
   return (
     <button
       type="button"
-      className={css.returnButton}
+      className={`${css.returnButton} ${theme.porcelainScope}`}
       data-console-return
       title={t('console.returnHint')}
       onClick={() => {
