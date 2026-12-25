@@ -26,7 +26,7 @@ Compared with built-in sub-agents, it adds:
 
 ## Install
 
-Requires DeepSeek Harness `>= 0.1.2-alpha.2` (recommended: **`0.2.2-rc.5`**). See the [tested host matrix](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/compatibility.json) and [latest release notes](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest).
+Requires DeepSeek Harness `>= 0.1.2-alpha.2` (tested through **`0.4.0-alpha.1`** in this fork). See the [tested host matrix](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/compatibility.json) and [latest release notes](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest).
 
 ### Desktop app
 

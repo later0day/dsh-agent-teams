@@ -26,7 +26,7 @@
 
 ## 安装
 
-需要 DeepSeek Harness `>= 0.1.2-alpha.2`（推荐 **`0.2.2-rc.5`**），完整测试清单见 [compatibility.json](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/compatibility.json)，更新记录见 [Releases](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest)。
+需要 DeepSeek Harness `>= 0.1.2-alpha.2`（本 fork 已适配至 **`0.4.0-alpha.1`**），完整测试清单见 [compatibility.json](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/compatibility.json)，更新记录见 [Releases](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest)。
 
 ### 桌面端
 
