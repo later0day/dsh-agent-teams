@@ -43,7 +43,7 @@ async function mountCodeRuntime(host, workspace) {
       await load('subprocess-local')
       await load('sandbox-local')
       await load('sandbox-policy', { mode: 'danger-full-access', workspaceRoot: workspace })
-      await load('ptc-runtime-node', { executionMode: 'per-call', timeoutMs: 10000, maxOutputBytes: 1048576, maxOldGenerationSizeMb: 128 })
+      await load('ptc-runtime-node', { timeoutMs: 10000, maxOutputBytes: 1048576, maxOldGenerationSizeMb: 128 })
     } else await load('code-runtime-worker-thread', { computeMs: 3000, maxWallMs: 10000, maxOutputBytes: 1048576, maxOldGenerationSizeMb: 128 })
     return { dispose: async () => { for (const fiber of fibers.reverse()) await fiber.dispose() } }
   } catch (error) { for (const fiber of fibers.reverse()) await fiber.dispose(); throw error }

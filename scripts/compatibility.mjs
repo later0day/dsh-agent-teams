@@ -98,10 +98,10 @@ export function validatePolicy(input) {
     if (typeof candidate.version !== 'string' || candidate.version.trim() !== candidate.version
         || !/^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/.test(candidate.version)
         || versions.has(candidate.version)
-        || candidate.repository !== 'https://github.com/deepseek-ai/deepseek-harness'
+        || !['https://github.com/deepseek-ai/deepseek-harness', 'https://github.com/later0day/deepseek-harness'].includes(candidate.repository)
         || typeof candidate.commit !== 'string' || candidate.commit.length !== 40 || !/^[a-f0-9]{40}$/.test(candidate.commit)
         || typeof candidate.evidence !== 'string' || !candidate.evidence.startsWith('docs/')) {
-      throw new Error('Source candidates require a unique exact version, official repository, commit and evidence')
+      throw new Error('Source candidates require a unique exact version, trusted repository, commit and evidence')
     }
     versions.add(candidate.version)
   }

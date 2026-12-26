@@ -25,7 +25,7 @@ async function eventually(predicate) {
   assert.fail('terminal failure did not settle')
 }
 
-async function fixture(t, { captainStatus = 'idle', fallback, captainOffline = false, rejectDelivery = false, nativeRecovery = false, rejectContinuation = false } = {}) {
+async function fixture(t, { captainStatus = 'idle', fallback, captainOffline = false, rejectDelivery = false, nativeRecovery = false, rejectContinuation = false, requestFinish = false } = {}) {
   const workspace = await mkdtemp(join(tmpdir(), 'dsh-member-failure-'))
   const pendingFailures = []
   let settleOnCleanup = () => {}
@@ -147,7 +147,9 @@ async function fixture(t, { captainStatus = 'idle', fallback, captainOffline = f
   const payload = (policy, code = failure.code, signal = new AbortController().signal) => ({
     agent: child, turn: 1, step: 0, provider: 'fake', failure: { ...failure, code }, retryPolicy: policy, signal,
   })
-  const memberError = (value, next = async () => undefined) => listeners.get('agent/request-error')?.(value, next) ?? next()
+  const memberError = (value, next = async () => undefined) => requestFinish
+    ? listeners.get('agent/request-finish')({ ...value, reason: { kind: 'error', failure: value.failure } }, next)
+    : listeners.get('agent/request-error')?.(value, next) ?? next()
   const settleSilently = () => {
     // The real driver settles after emitting agent/error. Deliberately omit
     // agent/status so recovery cannot depend on that edge reaching the plugin.
@@ -207,9 +209,9 @@ await test('aborted request does not fail a task or consume its fallback route',
   assert.equal((await h.state()).tasks[0].status, 'in_progress')
 })
 
-await test('native fallback continues once with default effort and reports a later terminal failure', async t => {
+for (const requestFinish of [false, true]) await test(`native fallback continues once with default effort and reports a later terminal failure (${requestFinish ? 'request-finish' : 'request-error'})`, async t => {
   const fallback = { provider: 'backup', model: 'backup-model' }
-  const h = await fixture(t, { fallback, nativeRecovery: true })
+  const h = await fixture(t, { fallback, nativeRecovery: true, requestFinish })
   const abort = new AbortController()
   abort.abort()
   assert.equal(await h.memberError(h.payload(undefined, 'AUTH', abort.signal)), undefined)
@@ -229,6 +231,19 @@ await test('native fallback continues once with default effort and reports a lat
   h.terminal({ turn: 2 })
   await eventually(async () => (await h.state()).tasks[0].status === 'failed' && (await h.mailbox()).length === 1)
   assert.equal((await h.state()).tasks[0].attemptId, 'a1')
+})
+
+await test('request-finish delegates successful attempts and removes both listeners on disposal', async t => {
+  const h = await fixture(t, { fallback: { provider: 'backup', model: 'backup-model' }, nativeRecovery: true })
+  let delegated = 0
+  const finish = h.listeners.get('agent/request-finish')
+  await finish({ ...h.payload(undefined, 'AUTH'), reason: { kind: 'stop' } }, async () => { delegated++ })
+  assert.equal(delegated, 1)
+  assert.equal((await h.state()).members[0].fallbackActive, undefined)
+  assert.equal(h.recovery.length, 1)
+  h.dispose()
+  assert.equal(h.listeners.has('agent/request-error'), false)
+  assert.equal(h.listeners.has('agent/request-finish'), false)
 })
 
 await test('disposed setup cannot resume fallback after the team lock is released', async t => {

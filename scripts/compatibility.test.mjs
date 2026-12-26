@@ -122,6 +122,8 @@ test('source candidates are covered by the requirement without entering the publ
   assert.ok(declaredHostVersions(sourcePolicy).includes('0.2.0'))
   assert.ok(!validatePackageCompatibility(pkg, sourcePolicy).includes('0.2.0'))
   assert.equal(evaluatePluginCompatibility(pkg, {}, '0.2.0'), undefined)
+  const forkCandidate = { ...sourcePolicy, sourceCandidates: [{ ...sourcePolicy.sourceCandidates[0], repository: 'https://github.com/later0day/deepseek-harness' }] }
+  assert.doesNotThrow(() => validatePolicy(forkCandidate))
   // A candidate older than every tested host lowers the requirement instead of passing doctor while uninstallable.
   const olderCandidate = { ...sourcePolicy, sourceCandidates: [{ ...sourcePolicy.sourceCandidates[0], version: '0.1.1-rc.3' }] }
   assert.equal(hostRequirement(olderCandidate), '>=0.1.1-rc.3')
@@ -134,6 +136,7 @@ test('source candidates are covered by the requirement without entering the publ
     [{ ...sourcePolicy.sourceCandidates[0], version: '^0.2.0' }],
     [{ ...sourcePolicy.sourceCandidates[0], version: '0.2.0\n' }],
     [{ ...sourcePolicy.sourceCandidates[0], commit: 'master' }],
+    [{ ...sourcePolicy.sourceCandidates[0], repository: 'https://github.com/untrusted/deepseek-harness' }],
     [{ ...sourcePolicy.sourceCandidates[0], version: policy.recommendedHost }],
   ]) assert.throws(() => validatePolicy({ ...policy, sourceCandidates }), /Source candidates/)
 })

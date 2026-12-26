@@ -9,12 +9,40 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
-import type { ContentBlock, MessageId, MessageSource, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, LlmFailure, MessageId, MessageSource, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import * as dshSession from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import * as dshSubagent from '@deepseek-ai/dsh-subagent'
 import { BUILTIN_DENY_TOOLS, resolveMemberToolFilter, type MemberToolFilter } from './tool-policies.ts'
+
+/** Facts shared by the legacy request-error and current request-finish hooks. */
+export interface MemberRequestFailure {
+  agent: Agent
+  turn: number
+  failure: LlmFailure
+  signal: AbortSignal
+}
+
+type MemberRequestAction = { kind: 'retry' } | undefined
+type MemberRequestRecovery = (payload: MemberRequestFailure, next: () => Promise<MemberRequestAction>) => Promise<MemberRequestAction>
+interface MemberRequestFinish extends Omit<MemberRequestFailure, 'failure'> {
+  reason: { kind: string; failure?: LlmFailure }
+}
+
+/** Subscribe to request failures on both supported Harness event generations. */
+export function onMemberRequestFailure(ctx: Context, listener: MemberRequestRecovery): () => void {
+  const disposeLegacy = ctx.on('agent/request-error', listener)
+  const onFinish = ctx.on as (
+    name: 'agent/request-finish',
+    listener: (payload: MemberRequestFinish, next: () => Promise<MemberRequestAction>) => Promise<MemberRequestAction>,
+  ) => () => void
+  const disposeFinish = onFinish.call(ctx, 'agent/request-finish', (payload, next) => {
+    if ((payload.reason.kind !== 'error' && payload.reason.kind !== 'aborted') || payload.reason.failure === undefined) return next()
+    return listener({ agent: payload.agent, turn: payload.turn, failure: payload.reason.failure, signal: payload.signal }, next)
+  })
+  return () => { disposeFinish(); disposeLegacy() }
+}
 
 /**
  * Exact protocol exported by dsh-subagent/internal in Alpha.5 and rc.1.

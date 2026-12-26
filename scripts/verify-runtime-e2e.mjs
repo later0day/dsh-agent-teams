@@ -4,15 +4,19 @@
  * idempotent resume, telemetry projections, cold-member compaction, archive).
  */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { discoverWorkspacePackages, extractArtifact } from './harness-source-verify.mjs'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const require = createRequire(import.meta.url)
-const dshPkgPath = require.resolve('@deepseek-ai/dsh/package.json')
+const source = process.env.DSH_REPO
+const packages = source === undefined ? undefined : discoverWorkspacePackages(source,
+  execFileSync('git', ['-C', source, 'ls-files'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }).trim().split('\n'))
+const dshPkgPath = packages?.get('@deepseek-ai/dsh')?.manifestPath ?? require.resolve('@deepseek-ai/dsh/package.json')
 const dshBinPath = join(dirname(dshPkgPath), 'lib', 'bin.js')
 const dshScopeDir = dirname(dirname(dshPkgPath))
 
@@ -35,11 +39,24 @@ try {
 
   mkdirSync(join(profile, 'node_modules', '@nanmicoder'), { recursive: true })
   mkdirSync(workspace, { recursive: true })
-  linkDir(dshScopeDir, join(profile, 'node_modules', '@deepseek-ai'))
-  linkDir(ROOT, join(profile, 'node_modules', '@nanmicoder', 'dsh-agent-teams'))
+  if (packages === undefined) linkDir(dshScopeDir, join(profile, 'node_modules', '@deepseek-ai'))
+  else for (const pkg of packages.values()) {
+    const target = join(profile, 'node_modules', pkg.name)
+    mkdirSync(dirname(target), { recursive: true })
+    linkDir(pkg.directory, target)
+  }
+  let plugin = ROOT
+  if (packages !== undefined) {
+    const packed = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', work], { cwd: ROOT, encoding: 'utf8' }))[0]
+    plugin = join(work, 'plugin')
+    mkdirSync(plugin, { recursive: true })
+    await extractArtifact(source, join(work, packed.filename), plugin)
+    linkDir(join(profile, 'node_modules'), join(plugin, 'node_modules'))
+  }
+  linkDir(plugin, join(profile, 'node_modules', '@nanmicoder', 'dsh-agent-teams'))
 
-  const hasAuthToken = existsSync(join(dshScopeDir, 'dsh-host-authentication-token', 'package.json'))
-  const hasCompactionBasic = existsSync(join(dshScopeDir, 'dsh-compaction-basic', 'package.json'))
+  const hasAuthToken = packages?.has('@deepseek-ai/dsh-host-authentication-token')
+    ?? existsSync(join(dshScopeDir, 'dsh-host-authentication-token', 'package.json'))
   writeFileSync(join(profile, 'package.json'), JSON.stringify({
     name: 'runtime-control-e2e-profile',
     version: '0.0.0',
@@ -81,10 +98,6 @@ try {
     ] : []),
     '    - id: runtime-lab-workspace',
     "      name: '@deepseek-ai/dsh-workspace'",
-    ...(hasCompactionBasic ? [
-      '    - id: runtime-lab-compaction',
-      "      name: '@deepseek-ai/dsh-compaction-basic'",
-    ] : []),
     '    - id: runtime-lab-control-e2e',
     '      name: ./fixture-rc-e2e.mjs',
     '',

@@ -9,9 +9,22 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent';
-import type { ContentBlock, MessageId, MessageSource } from '@deepseek-ai/dsh-llm';
+import type { ContentBlock, LlmFailure, MessageId, MessageSource } from '@deepseek-ai/dsh-llm';
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session';
 import { type MemberToolFilter } from './tool-policies.ts';
+/** Facts shared by the legacy request-error and current request-finish hooks. */
+export interface MemberRequestFailure {
+    agent: Agent;
+    turn: number;
+    failure: LlmFailure;
+    signal: AbortSignal;
+}
+type MemberRequestAction = {
+    kind: 'retry';
+} | undefined;
+type MemberRequestRecovery = (payload: MemberRequestFailure, next: () => Promise<MemberRequestAction>) => Promise<MemberRequestAction>;
+/** Subscribe to request failures on both supported Harness event generations. */
+export declare function onMemberRequestFailure(ctx: Context, listener: MemberRequestRecovery): () => void;
 type Setup = (childCtx: Context, child: Agent) => () => void;
 /** Version-independent creation contract; legacy-only options stay at this seam. */
 export interface MemberStartSpec {

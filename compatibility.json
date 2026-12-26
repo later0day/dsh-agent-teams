@@ -2,6 +2,14 @@
   "schemaVersion": 1,
   "recommendedHost": "0.2.2-rc.5",
   "previewTag": "next",
+  "sourceCandidates": [
+    {
+      "version": "0.4.0-alpha.2",
+      "repository": "https://github.com/later0day/deepseek-harness",
+      "commit": "f64db29cf08b7373cd9866eb13f80d630add8c20",
+      "evidence": "docs/alpha2-source-qualification.md"
+    }
+  ],
   "supportedHosts": [
     {
       "version": "0.3.0-rc.1",

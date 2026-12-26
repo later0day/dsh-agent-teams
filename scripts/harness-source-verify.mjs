@@ -149,7 +149,7 @@ function commandRunner(report) {
 }
 
 /** Extract only npm package files/directories through the host's installed tar library. */
-async function extractArtifact(host, artifact, destination) {
+export async function extractArtifact(host, artifact, destination) {
     const require = createRequire(join(host, 'package.json'));
     const tar = require('tar');
     await tar.x({ file: artifact, cwd: destination, strip: 1, strict: true, filter: (path, entry) => {
