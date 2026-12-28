@@ -11,6 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
 import type { ContentBlock, LlmFailure, MessageId, MessageSource, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 import * as dshSession from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import * as dshSubagent from '@deepseek-ai/dsh-subagent'
@@ -32,7 +33,6 @@ interface MemberRequestFinish extends Omit<MemberRequestFailure, 'failure'> {
 
 /** Subscribe to request failures on both supported Harness event generations. */
 export function onMemberRequestFailure(ctx: Context, listener: MemberRequestRecovery): () => void {
-  const disposeLegacy = ctx.on('agent/request-error', listener)
   const onFinish = ctx.on as (
     name: 'agent/request-finish',
     listener: (payload: MemberRequestFinish, next: () => Promise<MemberRequestAction>) => Promise<MemberRequestAction>,
@@ -41,7 +41,7 @@ export function onMemberRequestFailure(ctx: Context, listener: MemberRequestReco
     if ((payload.reason.kind !== 'error' && payload.reason.kind !== 'aborted') || payload.reason.failure === undefined) return next()
     return listener({ agent: payload.agent, turn: payload.turn, failure: payload.reason.failure, signal: payload.signal }, next)
   })
-  return () => { disposeFinish(); disposeLegacy() }
+  return () => { disposeFinish() }
 }
 
 /**
@@ -349,7 +349,7 @@ function unsupported(detail: string): never {
   throw new Error(`agent-teams: unsupported Harness subagent contract (${detail}); use an explicitly tested Harness version and a coherent dependency installation`)
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'agent-teams': { readonly kind: 'agent-teams' }
   }

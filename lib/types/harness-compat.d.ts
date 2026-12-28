@@ -95,7 +95,7 @@ export declare function explainDelegationRefusal(error: unknown, memberName: str
  *   rethrows the Host error untouched.
  */
 export declare function guardSubagentCreation(ctx: Context, check: (parent: Agent) => void, onError?: (error: unknown, parent: Agent) => unknown): void;
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
     interface MessageSourceMap {
         'agent-teams': {
             readonly kind: 'agent-teams';

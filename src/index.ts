@@ -276,8 +276,8 @@ export function apply(ctx: Context, config: Config): void {
         workspace: workspace.title,
         // The panel audits the same current bytes as agent_teams_status, so it
         // cannot advertise a passing gate over a changed revision (#161).
-        workspacePath: workspace.path,
-        stateRoot: join(workspace.path, resolved.stateDir),
+        workspacePath: workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId),
+        stateRoot: join(workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId), resolved.stateDir),
       }))
       // ?archived=1 serves teams moved to archive/ (post-delete review).
       const snapshots = url.searchParams.get('archived') === '1'
@@ -514,11 +514,12 @@ export function apply(ctx: Context, config: Config): void {
       // Cross-workspace / post-restart fallback for TeamConsole actions when the
       // captain session is currently cold. Match the exact teamId + captainSessionId.
       for (const ws of workspaceRegistry.list()) {
-        const stateRoot = join(ws.path, resolved.stateDir)
+        const workspacePath = workspaceRegistry.environments.mainDirectory(ws.defaultEnvironmentId)
+        const stateRoot = join(workspacePath, resolved.stateDir)
         try {
           const team = await readTeam(stateRoot, teamId)
           if (team !== undefined && team.captainSessionId === sessionId) {
-            return { workspace: ws.path, stateRoot, captain: liveCaptain }
+            return { workspace: workspacePath, stateRoot, captain: liveCaptain }
           }
         } catch {
           continue

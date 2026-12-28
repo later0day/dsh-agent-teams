@@ -419,12 +419,12 @@ for (const fallbackActive of [false, true]) {
       : { provider: 'primary', model: 'model', reasoningEffort: 'high' })
     if (fallbackActive) {
       let delegated = 0
-      const handler = [...agent.ctx.listeners.get('agent/request-error')][0]
-      assert.equal(await handler({ agent, signal, failure: { code: 'AUTH' } }, async () => { delegated++ }), undefined)
+      const handler = [...agent.ctx.listeners.get('agent/request-finish')][0]
+      assert.equal(await handler({ agent, turn: 1, signal, reason: { kind: 'error', failure: { code: 'AUTH' } } }, async () => { delegated++ }), undefined)
       assert.equal(delegated, 1)
     } else {
-      const handler = [...agent.ctx.listeners.get('agent/request-error')][0]
-      assert.equal(await handler({ agent, turn: 1, signal, failure: { code: 'AUTH', message: 'denied' } }, async () => undefined), undefined)
+      const handler = [...agent.ctx.listeners.get('agent/request-finish')][0]
+      assert.equal(await handler({ agent, turn: 1, signal, reason: { kind: 'error', failure: { code: 'AUTH', message: 'denied' } } }, async () => undefined), undefined)
       assert.deepEqual(agent.model.current(), { provider: 'backup', model: 'backup-model' })
       assert.equal(agent.cancelled.cause.reason, 'agent-teams/model-fallback')
       assert.equal(agent.followups.length, 1)
