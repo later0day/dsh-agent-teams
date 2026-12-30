@@ -155,6 +155,11 @@ export function apply(ctx: ClientContext): void {
     native.effect(() => native.sidebarRightTabs.register({
       id: TEAM_TAB_ID, kind: TEAM_TAB_KIND,
       title: () => t('workspace.title'),
+      guide: [{
+        id: 'workspace', order: 50,
+        title: () => t('workspace.title'),
+        description: () => t('workspace.guide'),
+      }],
     }))
     native.slots.inject('conversation.session.header.actions', () => native.slots.register({
       name: 'conversation.session.header.actions', id: 'agent-teams-entry', order: 50,

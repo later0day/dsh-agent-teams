@@ -8,8 +8,11 @@ import { toolResultFailed, teamCardsForTurn } from '../lib/client/agent-teams-ca
 
 // In isolated clients the factory's document is not the renderer's document.
 // Load the shipped bundle so a regression in the CSS build also fails this test.
-function loadClient(modules) {
+function loadClient(modules, { tabs = new Map(), native = true } = {}) {
   let entry
+  let language = 'en'
+  const dictionaries = new Map()
+  const nativeDisposers = []
   const tags = new Set()
   const slots = []
   const panels = []
@@ -30,10 +33,20 @@ function loadClient(modules) {
   const ctx = {
     get: key => key === 'modules' ? modules : undefined,
     effect: setup => disposers.push(setup()),
-    locale: { register: () => noop, bind: () => key => key },
-    inject: (_, setup) => setup(ctx),
+    locale: {
+      register(namespace, values) { dictionaries.set(namespace, values); return () => dictionaries.delete(namespace) },
+      bind: namespace => key => dictionaries.get(namespace)?.[language]?.[key] ?? key,
+    },
+    inject(deps, setup) {
+      if (!deps.includes('sidebarRightTabs')) return setup(ctx)
+      if (native) setup({ ...ctx, effect: install => nativeDisposers.push(install()) })
+    },
     sidebarRight: {},
-    sidebarRightTabs: { register: () => noop },
+    sidebarRightTabs: { register(definition) {
+      assert.equal(tabs.has(definition.id), false, 'duplicate tab registration')
+      tabs.set(definition.id, definition)
+      return () => tabs.delete(definition.id)
+    } },
     layout: { selectPanel: id => panels.push(id) },
     slots: {
       inject: (_, setup) => setup(),
@@ -43,7 +56,11 @@ function loadClient(modules) {
     sessionPanelActivities: { register(source) { sources.push(source); return noop } },
   }
   client.apply(ctx)
-  return { entry, tags, slots, panels, sources, dispose() { for (const dispose of disposers) dispose() } }
+  const disposeNative = () => { for (const dispose of nativeDisposers.splice(0).reverse()) dispose?.() }
+  return { entry, tags, slots, panels, sources, tabs, disposeNative,
+    setLanguage(value) { language = value },
+    dispose() { disposeNative(); for (const dispose of disposers.splice(0).reverse()) dispose?.() },
+  }
 }
 
 test('Harness renders every CSS module from metadata without touching the isolated document', () => {
@@ -69,6 +86,55 @@ test('legacy clients install one copy per stylesheet and dispose them with the p
   for (const tag of tags) assert.equal(tag.textContent, sheets[tag.dataset.pluginCss].text())
   dispose()
   assert.equal(tags.size, 0)
+})
+
+test('Team workspace guide entry is locale-live and opens only its registered page kind', () => {
+  const client = loadClient({ activeRecords() {} })
+  try {
+    const [definition] = client.tabs.values()
+    assert.equal(client.tabs.size, 1)
+    assert.equal(definition.kind, 'agent-teams')
+    assert.equal(definition.guide.length, 1)
+    const [guide] = definition.guide
+    assert.equal(guide.id, 'workspace')
+    assert.equal(guide.order, 50)
+    assert.equal(guide.title(), 'Team workspace')
+    assert.equal(guide.description(), 'Members, task dependencies, and execution progress')
+    // Host owns the guide action: it derives kind from this definition and opens
+    // that page. No plugin callback can start/approve/run a team from this entry.
+    assert.deepEqual(Object.keys(guide).sort(), ['description', 'id', 'order', 'title'])
+    assert.equal(definition.multiple, undefined)
+    client.setLanguage('zh')
+    assert.equal(guide.title(), '团队协作')
+    assert.equal(guide.description(), '查看成员分工、任务依赖与执行进度')
+    assert.equal(definition.title(), guide.title())
+    client.setLanguage('en')
+    assert.equal(guide.title(), 'Team workspace')
+    assert.deepEqual(client.panels, [])
+  } finally { client.dispose() }
+})
+
+test('native service disposal removes guide entry and remount does not duplicate it', () => {
+  const tabs = new Map()
+  for (let mount = 0; mount < 3; mount++) {
+    const client = loadClient({ activeRecords() {} }, { tabs })
+    assert.equal(tabs.size, 1)
+    client.disposeNative()
+    assert.equal(tabs.size, 0)
+    client.disposeNative()
+    client.dispose()
+    assert.equal(tabs.size, 0)
+  }
+})
+
+test('clients without native sidebar services keep legacy contributions without a guide', () => {
+  const client = loadClient(undefined, { native: false })
+  try {
+    assert.equal(client.tabs.size, 0)
+    assert.ok(client.tags.size > 0)
+    assert.ok(client.slots.some(slot => slot.id === 'agent-teams-activity'))
+  } finally { client.dispose() }
+  assert.equal(client.tags.size, 0)
 })
 
 test('panel follows mainView ownership including retained subagents outside the list ids', () => {
